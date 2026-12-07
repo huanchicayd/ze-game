@@ -12,7 +12,7 @@ Jogo 3D no navegador: o Zé pega um frete na transportadora, carrega grãos na f
 | Shift | correr / acelerar mais |
 | Espaço | pular / freio de mão |
 | E | entrar e sair do caminhão · ver fretes no quadro · comer na conveniência |
-| F | abastecer (perto da bomba) · acenar |
+| F | abastecer (perto da bomba) |
 | H | buzina |
 | R | voltar à praça · guincho até o posto |
 | M | som liga/desliga |
