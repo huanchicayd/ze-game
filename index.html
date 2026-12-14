@@ -715,39 +715,46 @@ function crate(x, z, s) {
 crate(-6, 14, 1.2); crate(-4.6, 14, 1); crate(-5.3, 15.4, 1.6); crate(6, -14, 1.2);
 rock(-14, 3, 1.2); rock(-15.5, 5, .8); rock(13, -6, 1); rock(4, 20, 1.4); rock(-3, -22, 1.1);
 
-// Bancos de praça: ripas de madeira sobre estrutura de ferro fundido
+// Bancos de praça (estilo moderno): blocos de concreto com tampo de ripas de madeira clara
 const woodMat = new THREE.MeshStandardMaterial({ color: 0x9a6438, roughness: .75 });
 const ironMat = new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: .45, metalness: .7 });
+const woodLightMat = new THREE.MeshStandardMaterial({ roughness: .6, map: canvasTex(512, (g, n) => {   // veios ao longo da ripa
+  g.fillStyle = '#b98552'; g.fillRect(0, 0, n, n);
+  for (let y = 0; y < n; y += 2) { const w = Math.sin(y * .09) * 6 + Math.sin(y * .023) * 14; g.fillStyle = `rgba(90,50,20,${.08 + .12 * Math.abs(Math.sin(y * .31 + w * .1))})`; g.fillRect(0, y, n, 2); }
+  for (let i = 0; i < 40; i++) { g.strokeStyle = 'rgba(90,50,20,.25)'; g.lineWidth = 1; g.beginPath(); const y = rnd() * n; g.moveTo(0, y); for (let x = 0; x < n; x += 16) g.lineTo(x, y + Math.sin(x * .02 + i) * 4); g.stroke(); }
+}, 1) });
+const benchConcrete = new THREE.MeshStandardMaterial({ roughness: .95, map: canvasTex(256, (g, n) => { g.fillStyle = '#b9b4aa'; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 6000; i++) { g.fillStyle = rnd() < .5 ? 'rgba(90,86,80,.25)' : 'rgba(230,225,215,.25)'; g.fillRect(rnd() * n, rnd() * n, 2, 2); } }, 1) });
+const steelMat = new THREE.MeshStandardMaterial({ color: 0x5b6168, roughness: .35, metalness: .85 });
+const BENCH_GEO = { block: new RoundedBoxGeometry(.42, .4, .55, 2, .02), slat: new RoundedBoxGeometry(2.2, .045, .07, 1, .008), plate: new THREE.BoxGeometry(.06, .02, .56) };
 function bench(x, z, ry) {
-  const g = new THREE.Group(), W = 2.2;
-  const add = (geo, mat, px, py, pz, rx = 0) => { const m = shade(new THREE.Mesh(geo, mat)); m.position.set(px, py, pz); m.rotation.x = rx; g.add(m); return m; };
-  const slat = new THREE.BoxGeometry(W, .05, .11);
-  for (let i = 0; i < 4; i++) add(slat, woodMat, 0, .47, .2 - i * .14);
-  const bslat = new THREE.BoxGeometry(W, .11, .04);
-  for (let i = 0; i < 3; i++) add(bslat, woodMat, 0, .66 + i * .16, -.27 - i * .035, -.22);
-  for (const sx of [-W / 2 + .12, W / 2 - .12]) {
-    add(new THREE.BoxGeometry(.06, .45, .06), ironMat, sx, .225, .2);           // pé da frente
-    add(new THREE.BoxGeometry(.06, 1.02, .06), ironMat, sx, .5, -.3, -.22);       // pé de trás que vira encosto
-    add(new THREE.BoxGeometry(.06, .05, .58), ironMat, sx, .43, -.05);            // travessa do assento
-    add(new THREE.BoxGeometry(.07, .05, .5), ironMat, sx, .68, -.02);             // braço
-    add(new THREE.BoxGeometry(.05, .25, .05), ironMat, sx, .555, .2);             // apoio do braço
-    add(new THREE.BoxGeometry(.05, .05, .5), ironMat, sx, .08, -.05);             // travessa baixa
-  }
+  const g = new THREE.Group();
+  const add = (geo, mat, px, py, pz) => { const m = shade(new THREE.Mesh(geo, mat)); m.position.set(px, py, pz); g.add(m); };
+  for (const sx of [-.75, .75]) { add(BENCH_GEO.block, benchConcrete, sx, .2, 0); add(BENCH_GEO.plate, steelMat, sx, .405, 0); }
+  for (let i = 0; i < 7; i++) add(BENCH_GEO.slat, woodLightMat, 0, .425, -.24 + i * .08);
   g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
-  solid(x, z, 1, .5);
+  solid(x, z, 1, .45);
 }
 for (let i = 0; i < 4; i++) {
   const a = i * Math.PI / 2 + Math.PI / 4, x = Math.cos(a) * 6.5, z = Math.sin(a) * 6.5;
   bench(x, z, Math.atan2(-Math.cos(a), -Math.sin(a)));
 }
-// Postes de luz ao redor do anel
-const lampGlow = new THREE.MeshStandardMaterial({ color: 0xfff1c9, emissive: 0xffd98a, emissiveIntensity: .6 });
-for (let i = 0; i < 8; i++) {
-  const a = i * Math.PI / 4 + Math.PI / 8, x = Math.cos(a) * 12.4, z = Math.sin(a) * 12.4;
-  const pole = shade(new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, 3.2, 12), ironMat)); pole.position.set(x, 1.6, z);
-  const head = shade(new THREE.Mesh(new THREE.CylinderGeometry(.18, .26, .4, 6), ironMat)); head.position.set(x, 3.3, z);
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(.17, 16, 8), lampGlow); glow.position.set(x, 3.08, z);
-  scene.add(pole, head, glow); solid(x, z, .2, 99);
+// Postes de luz ao redor do anel (estilo moderno): tubo de aço afinando, braço curvo e luminária de LED plana voltada para o caminho
+const lampGlow = new THREE.MeshStandardMaterial({ color: 0xf6f8ff, emissive: 0xf3f6ff, emissiveIntensity: .9 });
+{
+  const base = new THREE.BoxGeometry(.26, .04, .26), pole = new THREE.CylinderGeometry(.045, .07, 4.2, 12, 1, true);
+  const arm = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 4.2, 0], [0, 4.32, .08], [0, 4.36, .3], [0, 4.36, .45]].map(p => new THREE.Vector3(...p))), 10, .035, 6);
+  const head = new RoundedBoxGeometry(.24, .06, .56, 1, .025), led = new THREE.BoxGeometry(.19, .01, .48);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + Math.PI / 8, x = Math.cos(a) * 12.4, z = Math.sin(a) * 12.4;
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = Math.atan2(-x, -z);   // braço apontando para o centro da praça, sobre o anel
+    const b = shade(new THREE.Mesh(base, steelMat)); b.position.y = .02;
+    const p = shade(new THREE.Mesh(pole, steelMat)); p.position.y = 2.12;
+    const ar = shade(new THREE.Mesh(arm, steelMat));
+    const h = shade(new THREE.Mesh(head, steelMat)); h.position.set(0, 4.34, .66); h.rotation.x = .08;
+    const l = new THREE.Mesh(led, lampGlow); l.position.set(0, 4.307, .66); l.rotation.x = .08;
+    g.add(b, p, ar, h, l); scene.add(g); solid(x, z, .2, 99);
+  }
 }
 
 // ===== Estradas de ligação, fazenda e embarcadora =====
