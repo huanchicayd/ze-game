@@ -359,9 +359,9 @@ function roadSD(x, z) { // distância com sinal até a linha central
 }
 const onRoad = (x, z, pad = 0) => Math.abs(roadSD(x, z)) <= RD.w + pad || segRoad(x, z, pad) || inFactoryYard(x, z);
 const nearRoad = (x, z) => roadSD(x, z) <= RD.w + 3.5;
-for (const [a, len, cz] of [[Math.PI / 2, 114, 0], [0, 114, 0]]) {
-  const p = new THREE.Mesh(meterUV(new THREE.PlaneGeometry(2.5, len)), paverMat);
-  p.rotation.set(-Math.PI / 2, 0, a); p.position.set(0, .012, cz); p.receiveShadow = true; scene.add(p);
+for (const [w, l] of [[2.5, 114], [114, 2.5]]) {   // norte-sul e leste-oeste, mesma orientação de UV do anel e do pátio
+  const p = new THREE.Mesh(meterUV(new THREE.PlaneGeometry(w, l)), paverMat);
+  p.rotation.x = -Math.PI / 2; p.position.y = .012; p.receiveShadow = true; scene.add(p);
 }
 {
   // contorno em coordenadas da forma (x, -z), já que o plano é deitado com rotation.x = -90°
@@ -397,16 +397,25 @@ for (const [a, len, cz] of [[Math.PI / 2, 114, 0], [0, 114, 0]]) {
   }
 }
 const plaza = new THREE.Mesh(meterUV(new THREE.CircleGeometry(4, 48)), paverMat);
-// guias: dos lados dos 4 caminhos, nas bordas do anel e em volta do pátio central (com aberturas onde os caminhos passam)
+// guias: dos lados dos 4 caminhos, nas bordas do anel e em volta do pátio central.
+// Encaixe: cada trecho reto começa e termina exatamente sobre a curva do arco vizinho, e cada arco termina
+// numa linha paralela ao caminho (a borda externa da guia reta). Assim não há sobra nem buraco nas quinas.
 {
-  const HW = 1.25, G = .1, edgeIn = 57 - 2.36;   // os caminhos vão até a calçada da rua
-  for (const sgn of [-1, 1]) for (const [a, b] of [[4, 9], [11.5, edgeIn]]) {
-    guia(rectShape(HW * sgn, a, (HW + G) * sgn, b)); guia(rectShape(HW * sgn, -a, (HW + G) * sgn, -b));   // caminhos norte-sul
-    guia(rectShape(a, HW * sgn, b, (HW + G) * sgn)); guia(rectShape(-a, HW * sgn, -b, (HW + G) * sgn));   // caminhos leste-oeste
+  const HW = 1.25, G = .1, C = HW + G, edgeIn = 57 - 2.36;
+  const zc = (rad, x) => Math.sqrt(rad * rad - x * x);
+  const rot = (k, x, z) => { for (let i = 0; i < k; i++) [x, z] = [-z, x]; return [x, -z]; };   // gira 90° k vezes e passa para coordenadas da forma
+  const poly = pts => { const sh = new THREE.Shape(); pts.forEach(([x, y], i) => i ? sh.lineTo(x, y) : sh.moveTo(x, y)); sh.closePath(); return sh; };
+  // trecho reto do lado x ∈ [x0, x1] do caminho que sai para +z, de "ini" até "fim" (raio de um arco ou distância fixa)
+  const zAt = (lim, x) => typeof lim === 'number' ? lim : zc(lim.r, x);
+  for (let k = 0; k < 4; k++) for (const sg of [-1, 1]) for (const [ini, fim] of [[{ r: 4 }, { r: 9 }], [{ r: 11.5 }, edgeIn]]) {
+    const xa = HW * sg, xb = C * sg;
+    const pts = [[xa, zAt(ini, HW)], [xb, zAt(ini, C)], [xb, zAt(fim, C)], [xa, zAt(fim, HW)]].map(([x, z]) => rot(k, x, z));
+    guia(poly(sg > 0 ? pts : pts.reverse()));
   }
-  for (const [r0, r1] of [[9 - G, 9], [11.5, 11.5 + G], [4, 4 + G]]) {
-    const gap = Math.asin((HW + (r0 < 9 ? 0 : G)) / r0);
-    for (let q = 0; q < 4; q++) guia(arcShape(r0, r1, q * Math.PI / 2 + gap, (q + 1) * Math.PI / 2 - gap));
+  // arcos: pátio (4..4,1), borda de dentro do anel (8,9..9) e de fora (11,5..11,6); cada quarto vai de uma linha |dist| = C à outra
+  for (const [r0, r1] of [[4, 4 + G], [9 - G, 9], [11.5, 11.5 + G]]) for (let q = 0; q < 4; q++) {
+    const base = q * Math.PI / 2, a1s = base + Math.asin(C / r1), a1e = base + Math.PI / 2 - Math.asin(C / r1), a0s = base + Math.asin(C / r0), a0e = base + Math.PI / 2 - Math.asin(C / r0);
+    const sh = new THREE.Shape(); sh.absarc(0, 0, r1, a1s, a1e, false); sh.lineTo(Math.cos(a0e) * r0, Math.sin(a0e) * r0); sh.absarc(0, 0, r0, a0e, a0s, true); sh.closePath(); guia(sh);
   }
 }
 plaza.rotation.x = -Math.PI / 2; plaza.position.y = .014; plaza.receiveShadow = true; scene.add(plaza);
@@ -774,12 +783,14 @@ function walkHeight(x, z) {
     else { const ang = -Math.PI / 2 + (t - st) / RD.R; nx = Math.cos(ang); nz = Math.sin(ang); x = RD.A - RD.R + nx * RD.R; z = -RD.B + RD.R + nz * RD.R; }
     for (let k = 0; k < side; k++) { [x, z] = [-z, x]; [nx, nz] = [-nz, nx]; }   // gira 90° por lado
     return [x + nx * d + RD.cx, z + nz * d + RD.cz]; };
+  const STEP = .4, side = sg => { const D = RD.w + WALK.curb + WALK.w, arr = []; for (let s = 0; s < per; s += STEP) { const sm = s + STEP / 2; arr.push([0, .5, 1].every(f => walkFree(...at(sm, sg * (RD.w + f * (D - RD.w))))) && walkFree(...at(s, sg * (RD.w + .1))) && walkFree(...at(s + STEP, sg * (RD.w + .1)))); } return arr; };
+  const OPEN = { 1: side(1), '-1': side(-1) };
   const strip = (d0, d1, top, matTop, matSide) => {
-    const P = [], UV = [], Ps = [], step = .8;
+    const P = [], UV = [], Ps = [], step = STEP, open = OPEN[d0 > 0 ? 1 : -1];
     const quad = (arr, a, b, c, e, uv) => { arr.push(...a, ...b, ...c, ...a, ...c, ...e); if (uv) UV.push(...uv); };
     let prevFree = false;
     for (let s = 0; s < per; s += step) {
-      const sm = s + step / 2, dm = (d0 + d1) / 2, [mx, mz] = at(sm, dm), free = walkFree(mx, mz) && walkFree(...at(sm, d0)) && walkFree(...at(sm, d1));
+      const free = open[Math.round(s / step)];
       const [ax, az] = at(s, d0), [bx, bz] = at(s, d1), [cx, cz] = at(s + step, d1), [ex, ez] = at(s + step, d0);
       if (free) {
         quad(P, [ax, top, az], [ex, top, ez], [cx, top, cz], [bx, top, bz], [s, d0, s + step, d0, s + step, d1, s, d0, s + step, d1, s, d1]);
