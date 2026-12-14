@@ -291,16 +291,6 @@ const grassTex = canvasTex(512, (g, n) => {   // grama aparada: base + grão de 
   g.fillStyle = '#5c9c3e'; g.fillRect(0, 0, n, n);
   for (let i = 0; i < 26000; i++) { const v = rnd(); g.fillStyle = v < .45 ? 'rgba(35,75,25,.3)' : v < .9 ? 'rgba(150,200,100,.26)' : 'rgba(190,200,120,.3)'; g.fillRect(rnd() * n, rnd() * n, 1.5, 2 + rnd() * 3); }
 }, 75);
-const stoneTex = canvasTex(512, (g, n) => {
-  g.fillStyle = '#b9ab90'; g.fillRect(0, 0, n, n);
-  const cs = 64;
-  for (let y = 0; y < n; y += cs) for (let x = 0; x < n; x += cs) {
-    const off = (y / cs) % 2 ? cs / 2 : 0, l = 78 + rnd() * 14;
-    g.fillStyle = `hsl(38,22%,${l}%)`;
-    g.beginPath(); g.roundRect(x + off + 3, y + 3, cs - 6, cs - 6, 10); g.fill();
-    if (off) { g.beginPath(); g.roundRect(x - cs / 2 + 3, y + 3, cs - 6, cs - 6, 10); g.fill(); }
-  }
-}, 1);
 // Manchas claras e escuras do gramado aparado: a mesma função no chão e nas lâminas, para casarem
 const FIELD_GLSL = `float lawnField(vec2 p){ return sin(p.x*.55 + sin(p.y*.31)*1.6)*cos(p.y*.47 + sin(p.x*.27)*1.3)*.7 + sin(p.x*1.25 - p.y*1.05 + 1.7)*.3 + sin(p.x*.11 + p.y*.07)*.25; }\n`;
 const groundMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 });
@@ -312,10 +302,54 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), groundMat);
 ground.position.set(-51, 0, 52);
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-// Caminho de pedra em anel + cruz
-const pathMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: .95 });
-const ringTex = stoneTex.clone(); ringTex.repeat.set(6, 6); ringTex.needsUpdate = true;
-const ring = new THREE.Mesh(new THREE.RingGeometry(9, 11.5, 96), new THREE.MeshStandardMaterial({ map: ringTex, roughness: .95 }));
+// Texturas com relevo: paint(x, y) devolve [r, g, b, altura]; a normal sai da altura. UV em metros (tile = metros por repetição)
+const hash2 = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+const hexRGB = c => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+const mixRGB = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
+function reliefTex(N, tileU, tileV, paint, strength) {
+  const col = new Uint8ClampedArray(N * N * 4), h = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const [r, g, b, hh] = paint(x, y), i = y * N + x; col[i * 4] = r; col[i * 4 + 1] = g; col[i * 4 + 2] = b; col[i * 4 + 3] = 255; h[i] = hh; }
+  const nrm = new Uint8ClampedArray(N * N * 4), H = (x, y) => h[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (H(x + 1, y) - H(x - 1, y)) * strength, dy = (H(x, y + 1) - H(x, y - 1)) * strength, l = Math.hypot(dx, dy, 1), i = (y * N + x) * 4;
+    nrm[i] = (-dx / l * .5 + .5) * 255; nrm[i + 1] = (dy / l * .5 + .5) * 255; nrm[i + 2] = (1 / l * .5 + .5) * 255; nrm[i + 3] = 255;
+  }
+  const tex = (data, srgb) => { const t = new THREE.DataTexture(data, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / tileU, 1 / tileV);
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+  return { map: tex(col, true), normalMap: tex(nrm, false) };
+}
+// Bloquete intertravado 20 x 10 cm em espinha de peixe (unidade = 10 cm; pares deitada/em pé na rede (1,1) e (2,-2))
+const paverMat = (() => {
+  const cols = [0x8f908d, 0x9b9c98, 0x85868a, 0xa6a5a0, 0x8a8984, 0x97948c].map(hexRGB), J = hexRGB(0x4f504d), N = 512, U = N / 16;
+  const brick = (x, y) => { const a = (x + y) / 2, b = (x - y) / 4;
+    for (let k = Math.floor(a) - 2; k <= Math.floor(a) + 1; k++) for (let m = Math.floor(b) - 1; m <= Math.floor(b) + 1; m++) {
+      const bx = k + 2 * m, by = k - 2 * m;
+      if (x >= bx && x < bx + 2 && y >= by && y < by + 1) return { u: (x - bx) / 2, v: y - by, w: 2, h: 1, id: k * 131 + m * 7 };
+      if (x >= bx && x < bx + 1 && y >= by + 1 && y < by + 3) return { u: x - bx, v: (y - by - 1) / 2, w: 1, h: 2, id: k * 131 + m * 7 + 61 };
+    } return null; };
+  const t = reliefTex(N, 1.6, 1.6, (x, y) => { const br = brick(x / U, y / U); if (!br) return [...J, 0];
+    const e = Math.min(Math.min(br.u, 1 - br.u) * br.w, Math.min(br.v, 1 - br.v) * br.h) * 10, bev = Math.min(1, e / .5), base = cols[Math.floor(hash2(br.id % 997, 5) * cols.length)];
+    const n = (hash2(x, y) - .5) * 16 + (hash2(x * .21, y * .19) - .5) * 6;
+    return [...(bev < .2 ? J : base).map(c => c + n), bev * .95 + hash2(x * .3, y * .3) * .05]; }, 1.6);
+  return new THREE.MeshStandardMaterial({ ...t, roughness: .9 });
+})();
+// Calçada de concreto: placas de 1,5 m com junta de dilatação, leve textura de vassoura
+const walkMat = (() => { const N = 512, t = reliefTex(N, 1.5, 2.2, (x, y) => {
+    const joint = Math.min(x, N - x) < 3, b = 186 + (hash2(x, y) - .5) * 18 + Math.sin(y * .9) * 3 + (hash2(x * .05, 1) - .5) * 8;
+    return joint ? [120, 118, 112, 0] : [b, b - 3, b - 9, .8 + Math.sin(y * .9) * .04 + hash2(x, y) * .04]; }, 1.2);
+  return new THREE.MeshStandardMaterial({ ...t, roughness: .95, normalScale: new THREE.Vector2(.6, .6) }); })();
+const graniteMat = (() => { const t = reliefTex(256, .6, .6, (x, y) => { const v = hash2(x, y), b = v < .12 ? 70 : v < .2 ? 215 : 150 + (hash2(x + 1, y) - .5) * 30; return [b, b - 2, b - 4, v * .3]; }, 1.5);
+  return new THREE.MeshStandardMaterial({ ...t, roughness: .6, normalScale: new THREE.Vector2(.4, .4) }); })();
+const guiaMat = new THREE.MeshStandardMaterial({ color: 0xc2bdb2, roughness: .95 });
+const meterUV = geo => { const p = geo.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i); uv[i * 2 + 1] = p.getY(i); } geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return geo; };
+// faixa plana extrudada (forma em coordenadas (x, -z)), usada para as guias
+const guia = shape => { const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .05, bevelEnabled: false, curveSegments: 24 }), guiaMat); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; scene.add(m); };
+const arcShape = (r0, r1, a0, a1) => { const sh = new THREE.Shape(); sh.absarc(0, 0, r1, a0, a1, false); sh.absarc(0, 0, r0, a1, a0, true); sh.closePath(); return sh; };
+const rectShape = (x0, z0, x1, z1) => { const sh = new THREE.Shape(); sh.moveTo(x0, -z0); sh.lineTo(x1, -z0); sh.lineTo(x1, -z1); sh.lineTo(x0, -z1); sh.closePath(); return sh; };
+
+// Caminho de bloquete em anel + cruz, com guias de concreto separando da grama
+const pathMat = paverMat;
+const ring = new THREE.Mesh(meterUV(new THREE.RingGeometry(9, 11.5, 96)), paverMat);
 ring.rotation.x = -Math.PI / 2; ring.position.y = .01; ring.receiveShadow = true; scene.add(ring);
 // Estrada: circuito retangular de cantos arredondados contornando o parque; os 4 caminhos chegam nele
 const RD = { cx: 0, cz: 0, A: 60, B: 60, R: 20, w: 3 };   // circuito em volta do parque
@@ -326,8 +360,7 @@ function roadSD(x, z) { // distância com sinal até a linha central
 const onRoad = (x, z, pad = 0) => Math.abs(roadSD(x, z)) <= RD.w + pad || segRoad(x, z, pad) || inFactoryYard(x, z);
 const nearRoad = (x, z) => roadSD(x, z) <= RD.w + 3.5;
 for (const [a, len, cz] of [[Math.PI / 2, 114, 0], [0, 114, 0]]) {
-  const pt = stoneTex.clone(); pt.repeat.set(1.25, len / 2); pt.needsUpdate = true;
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(2.5, len), new THREE.MeshStandardMaterial({ map: pt, roughness: .95 }));
+  const p = new THREE.Mesh(meterUV(new THREE.PlaneGeometry(2.5, len)), paverMat);
   p.rotation.set(-Math.PI / 2, 0, a); p.position.set(0, .012, cz); p.receiveShadow = true; scene.add(p);
 }
 {
@@ -363,8 +396,19 @@ for (const [a, len, cz] of [[Math.PI / 2, 114, 0], [0, 114, 0]]) {
     d.position.set(x, .026, z); scene.add(d);
   }
 }
-const plazaTex = stoneTex.clone(); plazaTex.repeat.set(4, 4); plazaTex.needsUpdate = true;
-const plaza = new THREE.Mesh(new THREE.CircleGeometry(4, 48), new THREE.MeshStandardMaterial({ map: plazaTex, roughness: .95 }));
+const plaza = new THREE.Mesh(meterUV(new THREE.CircleGeometry(4, 48)), paverMat);
+// guias: dos lados dos 4 caminhos, nas bordas do anel e em volta do pátio central (com aberturas onde os caminhos passam)
+{
+  const HW = 1.25, G = .1, edgeIn = 57 - 2.36;   // os caminhos vão até a calçada da rua
+  for (const sgn of [-1, 1]) for (const [a, b] of [[4, 9], [11.5, edgeIn]]) {
+    guia(rectShape(HW * sgn, a, (HW + G) * sgn, b)); guia(rectShape(HW * sgn, -a, (HW + G) * sgn, -b));   // caminhos norte-sul
+    guia(rectShape(a, HW * sgn, b, (HW + G) * sgn)); guia(rectShape(-a, HW * sgn, -b, (HW + G) * sgn));   // caminhos leste-oeste
+  }
+  for (const [r0, r1] of [[9 - G, 9], [11.5, 11.5 + G], [4, 4 + G]]) {
+    const gap = Math.asin((HW + (r0 < 9 ? 0 : G)) / r0);
+    for (let q = 0; q < 4; q++) guia(arcShape(r0, r1, q * Math.PI / 2 + gap, (q + 1) * Math.PI / 2 - gap));
+  }
+}
 plaza.rotation.x = -Math.PI / 2; plaza.position.y = .014; plaza.receiveShadow = true; scene.add(plaza);
 
 const obstacles = [];
@@ -713,6 +757,53 @@ function segRoad(x, z, pad = 0) { for (const s of ROADS) if (segDist(x, z, s) <=
 function inFarm(x, z, pad = 0) { return x < -104 + pad && x > -186 - pad && Math.abs(z) < 42 + pad; }
 function inFactory(x, z, pad = 0) { return Math.abs(x) < 46 + pad && z > 114 - pad && z < 192 + pad; }
 function inFactoryYard(x, z) { return Math.abs(x) < 42 && z > 118 && z < 160; }
+// ===== Calçada de concreto com meio-fio de granito dos dois lados do circuito =====
+// Abre onde saem as outras estradas e na frente do posto. WALK.h: altura do topo (o Zé sobe nela)
+const WALK = { curb: .16, w: 2.2, hCurb: .16, h: .14 };
+const walkFree = (x, z) => !segRoad(x, z, 1.5) && !inStation(x, z);
+function walkHeight(x, z) {
+  const d = Math.abs(roadSD(x, z)) - RD.w; if (d < 0 || d > WALK.curb + WALK.w || !walkFree(x, z)) return 0;
+  return d < WALK.curb ? WALK.hCurb : WALK.h;
+}
+{
+  // ponto do circuito pelo comprimento s, deslocado d para fora (d < 0 = para dentro)
+  const st = 2 * (RD.A - RD.R), arc = Math.PI / 2 * RD.R, per = 4 * (st + arc);
+  const at = (s, d) => { s = ((s % per) + per) % per; const side = Math.floor(s / (st + arc)), t = s - side * (st + arc);
+    let x, z, nx, nz;
+    if (t < st) { const u = -RD.A + RD.R + t; [x, z, nx, nz] = [u, -RD.B, 0, -1]; }
+    else { const ang = -Math.PI / 2 + (t - st) / RD.R; nx = Math.cos(ang); nz = Math.sin(ang); x = RD.A - RD.R + nx * RD.R; z = -RD.B + RD.R + nz * RD.R; }
+    for (let k = 0; k < side; k++) { [x, z] = [-z, x]; [nx, nz] = [-nz, nx]; }   // gira 90° por lado
+    return [x + nx * d + RD.cx, z + nz * d + RD.cz]; };
+  const strip = (d0, d1, top, matTop, matSide) => {
+    const P = [], UV = [], Ps = [], step = .8;
+    const quad = (arr, a, b, c, e, uv) => { arr.push(...a, ...b, ...c, ...a, ...c, ...e); if (uv) UV.push(...uv); };
+    let prevFree = false;
+    for (let s = 0; s < per; s += step) {
+      const sm = s + step / 2, dm = (d0 + d1) / 2, [mx, mz] = at(sm, dm), free = walkFree(mx, mz) && walkFree(...at(sm, d0)) && walkFree(...at(sm, d1));
+      const [ax, az] = at(s, d0), [bx, bz] = at(s, d1), [cx, cz] = at(s + step, d1), [ex, ez] = at(s + step, d0);
+      if (free) {
+        quad(P, [ax, top, az], [ex, top, ez], [cx, top, cz], [bx, top, bz], [s, d0, s + step, d0, s + step, d1, s, d0, s + step, d1, s, d1]);
+        quad(Ps, [ax, 0, az], [ex, 0, ez], [ex, top, ez], [ax, top, az]);   // lado de dentro
+        quad(Ps, [bx, 0, bz], [bx, top, bz], [cx, top, cz], [cx, 0, cz]);   // lado de fora
+        if (!prevFree) quad(Ps, [ax, 0, az], [ax, top, az], [bx, top, bz], [bx, 0, bz]);
+      } else if (prevFree) quad(Ps, [ax, 0, az], [bx, 0, bz], [bx, top, bz], [ax, top, az]);
+      prevFree = free;
+    }
+    const gTop = new THREE.BufferGeometry(); gTop.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); gTop.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); gTop.computeVertexNormals();
+    // a forma pode sair espelhada conforme o sentido: força a normal do topo para cima
+    const n = gTop.attributes.normal; if (n.getY(0) < 0) { for (let i = 0; i < P.length / 9; i++) { const k = i * 9; for (const o of [3]) for (let c = 0; c < 3; c++) { const t = P[k + o + c]; P[k + o + c] = P[k + 6 + c]; P[k + 6 + c] = t; } }
+      gTop.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const uv = gTop.attributes.uv.array; for (let i = 0; i < uv.length / 6; i++) { const k = i * 6; for (let c = 0; c < 2; c++) { const t = uv[k + 2 + c]; uv[k + 2 + c] = uv[k + 4 + c]; uv[k + 4 + c] = t; } } gTop.computeVertexNormals(); }
+    const gSide = new THREE.BufferGeometry(); gSide.setAttribute('position', new THREE.Float32BufferAttribute(Ps, 3)); gSide.computeVertexNormals();
+    const sideUV = new Float32Array(Ps.length / 3 * 2); for (let i = 0; i < Ps.length / 3; i++) { sideUV[i * 2] = Ps[i * 3] + Ps[i * 3 + 2]; sideUV[i * 2 + 1] = Ps[i * 3 + 1]; } gSide.setAttribute('uv', new THREE.BufferAttribute(sideUV, 2));
+    const mt = new THREE.Mesh(gTop, matTop), ms = new THREE.Mesh(gSide, matSide); matSide.side = THREE.DoubleSide;
+    for (const m of [mt, ms]) { m.receiveShadow = true; scene.add(m); } ms.castShadow = true;
+  };
+  const W = RD.w;
+  strip(W, W + WALK.curb, WALK.hCurb, graniteMat, graniteMat);
+  strip(-W - WALK.curb, -W, WALK.hCurb, graniteMat, graniteMat);
+  strip(W + WALK.curb, W + WALK.curb + WALK.w, WALK.h, walkMat, guiaMat);
+  strip(-W - WALK.curb - WALK.w, -W - WALK.curb, WALK.h, walkMat, guiaMat);
+}
 
 const gates = {};   // porteira e cancela, animadas no loop
 const farmPad = { x: -150, z: 0 }, checkIn = { x: 0, z: 110 }, scalePos = { x: 0, z: 134 }, dockPos = { x: 0, z: 151 };
@@ -1272,7 +1363,7 @@ const vel = new THREE.Vector3(), dir = new THREE.Vector3(), fwd = new THREE.Vect
 let vy = 0, grounded = true, land = 0, facing = Math.PI;
 const GRAV = 26, JUMP = 9;
 function groundAt(x, z, y) {
-  let g = 0;
+  let g = walkHeight(x, z);
   for (const o of obstacles) if (o.h < 50 && Math.hypot(x - o.x, z - o.z) < o.r && y >= o.h - .3) g = Math.max(g, o.h);
   return g;
 }
@@ -1333,6 +1424,7 @@ const FIELDS = [[-160, -114, 7, 34], [-142, -114, -34, -7], [-178, -166, 8, 34]]
 const surface = (x, z) => {
   if (Math.abs(x) < 2.3 && Math.abs(z - 134) < 9.5) return 'metal';                       // chapa da balança
   if (Math.abs(x - 71) < .85 && Math.abs(z) < 5) return 'metal';                           // ilha das bombas (degrau com borda de aço)
+  if (walkHeight(x, z) > 0) return 'concreto';
   if (inFactory(x, z) || (x > 63.6 && x < 87.6 && z > -26.5 && z < 17.5) || (Math.abs(x + 150) < 9 && Math.abs(z) < 4.5)) return 'concreto';
   const sr = segRoad(x, z);
   if (sr === 'terra' || FIELDS.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)) return 'terra';
