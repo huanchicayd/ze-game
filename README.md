@@ -16,6 +16,20 @@ Jogo 3D no navegador: o Zé pega um frete na transportadora, carrega grãos na f
 | H | buzina |
 | R | voltar à praça · guincho até o posto |
 | M | som liga/desliga |
+
+### Controle Xbox (ou qualquer controle no padrão do navegador)
+| Botão | Ação |
+|---|---|
+| Analógico esquerdo | andar (intensidade variável) · virar o caminhão |
+| Analógico direito | câmera |
+| RT / LT | acelerar / frear e ré (pressão variável) |
+| A | pular · freio de mão |
+| LB | correr |
+| X | entrar e sair do caminhão · ver fretes · comer |
+| Y | abastecer |
+| B | buzina · fechar o quadro de fretes |
+| Start | guincho / voltar à praça |
+| View | som liga/desliga |
 | G | qualidade Leve (padrão) ou Alta |
 | P | contador de FPS |
 

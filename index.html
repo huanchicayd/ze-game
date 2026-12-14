@@ -23,6 +23,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#bcd9ea;color:var(--in
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;cursor:grab;touch-action:none}
 #c.lock{cursor:none}
 .hud{position:fixed;right:16px;top:72px;max-height:calc(100vh - 88px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;backdrop-filter:blur(8px);max-width:calc(100vw - 32px)}
+.padhelp{margin:0 0 8px;font-size:12px;line-height:18px;max-width:320px}
 .hud summary{font-size:14px;font-weight:700;cursor:pointer;min-height:24px;display:flex;align-items:center}
 .hud[open] summary{margin-bottom:8px}
 .stats{position:fixed;left:16px;top:16px;display:grid;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;backdrop-filter:blur(8px);min-width:220px}
@@ -145,6 +146,7 @@ kbd{font:600 12px/1 Inter,sans-serif;background:light-dark(#fff,#223241);border:
 </div>
 <details class="hud">
   <summary>Controles</summary>
+  <p class="padhelp"><b>Controle Xbox:</b> analógico esquerdo anda e vira · direito gira a câmera · RT acelera · LT freia e dá ré · A pula / freio de mão · LB corre · X entra, sai e interage · Y abastece · B buzina · Start guincho · View som</p>
   <ul>
     <li><kbd>W A S D</kbd></li><li>andar, relativo à câmera</li>
     <li><kbd>mouse</kbd></li><li>olhar ao redor (clique ou arraste)</li>
@@ -1141,7 +1143,8 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); dist = THREE.MathUti
 const keys = new Set();
 const map = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', KeyD: 'right', Space: 'jump', ShiftLeft: 'run', ShiftRight: 'run', ArrowLeft: 'camL', ArrowRight: 'camR' };
 addEventListener('keydown', e => {
-  if (map[e.code]) { keys.add(map[e.code]); e.preventDefault(); }
+  lastInput = 'kb';
+  if (map[e.code]) { kbHeld.add(map[e.code]); keys.add(map[e.code]); e.preventDefault(); }
   if (e.code === 'KeyF' && !e.repeat && game.fuelKey()) {}
   else if (e.code === 'KeyF' && !driving && actions.Acenar) { waving = true; if (current === actions.Acenar) current = null; }
   if (e.code === 'KeyE' && !e.repeat && !game.interact()) toggleTruck();
@@ -1154,13 +1157,63 @@ addEventListener('keydown', e => {
     else { player.position.set(0, 0, 6); vel.set(0, 0, 0); }
   }
 });
-addEventListener('keyup', e => { if (map[e.code]) keys.delete(map[e.code]); if (e.code === 'KeyH') sfx.horn(false); });
-addEventListener('blur', () => keys.clear());
+addEventListener('keyup', e => { if (map[e.code]) { kbHeld.delete(map[e.code]); keys.delete(map[e.code]); } if (e.code === 'KeyH') sfx.horn(false); });
+addEventListener('blur', () => { keys.clear(); kbHeld.clear(); touchHeld.clear(); });
 document.querySelectorAll('.pad button').forEach(b => {
   const k = b.dataset.k;
-  b.addEventListener('pointerdown', e => { e.preventDefault(); if (k === 'enter') { if (!game.interact()) toggleTruck(); } else if (k === 'fuel') { if (!game.fuelKey() && !driving && actions.Acenar) waving = true; } else keys.add(k); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, () => keys.delete(k)));
+  b.addEventListener('pointerdown', e => { e.preventDefault(); if (k === 'enter') { if (!game.interact()) toggleTruck(); } else if (k === 'fuel') { if (!game.fuelKey() && !driving && actions.Acenar) waving = true; } else { touchHeld.add(k); keys.add(k); } });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, () => { touchHeld.delete(k); keys.delete(k); }));
 });
+
+// ===== Controle (Xbox e outros no layout padrão da Gamepad API) =====
+const kbHeld = new Set(), touchHeld = new Set(), padHeld = new Set();
+let lastInput = 'kb';
+const pad = { on: false, lx: 0, ly: 0, rx: 0, ry: 0, rt: 0, lt: 0, prev: [] };
+const DZ = .18;
+const stick = (x, y) => { const m = Math.hypot(x, y); if (m < DZ) return [0, 0]; const k = Math.min(1, (m - DZ) / (1 - DZ)) / m; return [x * k, y * k]; };
+function rumble(strong, weak, ms) {
+  const gp = pad.gp; const va = gp && gp.vibrationActuator;
+  if (va && va.playEffect) va.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {});
+}
+addEventListener('gamepadconnected', e => { const el = document.getElementById('toast'); if (el) { el.textContent = 'Controle conectado'; el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 2500); } });
+addEventListener('mousemove', () => { lastInput = 'kb'; });
+function pollPad(dt) {
+  const list = navigator.getGamepads ? navigator.getGamepads() : [];
+  let gp = null; for (const g of list) if (g && g.connected) { gp = g; break; }
+  pad.gp = gp; pad.on = !!gp; padHeld.clear();
+  if (gp) {
+    const ax = gp.axes, bt = gp.buttons, v = i => (bt[i] ? bt[i].value || (bt[i].pressed ? 1 : 0) : 0), down = i => v(i) > .5;
+    [pad.lx, pad.ly] = stick(ax[0] || 0, ax[1] || 0); [pad.rx, pad.ry] = stick(ax[2] || 0, ax[3] || 0);
+    pad.rt = v(7) > .05 ? v(7) : 0; pad.lt = v(6) > .05 ? v(6) : 0;
+    const now = bt.map((_, i) => down(i)), hit = i => now[i] && !pad.prev[i], rel = i => !now[i] && pad.prev[i];
+    if (now.some(Boolean) || Math.hypot(pad.lx, pad.ly, pad.rx, pad.ry) > 0 || pad.rt || pad.lt) lastInput = 'pad';
+    if (game.modalOpen) {
+      // quadro de fretes: direcional navega, A escolhe, B fecha
+      const modal = document.getElementById('offers'), btns = [...modal.querySelectorAll('button:not([disabled])')];
+      const i = btns.indexOf(document.activeElement);
+      if (hit(12) || hit(14)) btns[(i - 1 + btns.length) % btns.length]?.focus();
+      if (hit(13) || hit(15)) btns[(i + 1) % btns.length]?.focus();
+      if (hit(0)) document.activeElement?.click();
+      if (hit(1)) document.getElementById('offClose').click();
+    } else {
+      if (down(0)) padHeld.add('jump');                       // A: pular / freio de mão
+      if (down(4) || down(10)) padHeld.add('run');            // LB ou clique no analógico: correr
+      if (pad.rt > .1) padHeld.add('up');                     // gatilhos: acelerar / frear e ré (só o som usa o digital)
+      if (pad.lt > .1) padHeld.add('down');
+      if (hit(2)) { if (driving) toggleTruck(); else if (!game.interact()) toggleTruck(); }   // X: interagir / entrar e sair
+      if (hit(3)) game.fuelKey();                                                            // Y: abastecer
+      if (driving && hit(1)) sfx.horn(true); if (rel(1)) sfx.horn(false);                    // B: buzina
+      if (hit(9)) { dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' })); lastInput = 'pad'; }   // Start: guincho / voltar à praça
+      if (hit(8)) sfx.toggle();                                                              // View: som
+      if (pad.rx || pad.ry) look(pad.rx * 900 * dt, pad.ry * 600 * dt, .0025);               // analógico direito: câmera
+    }
+    pad.prev = now;
+  }
+  keys.clear();
+  if (!game.modalOpen) for (const set of [kbHeld, touchHeld, padHeld]) for (const k of set) keys.add(k);
+}
+const padLabel = t => lastInput !== 'pad' ? t : t
+  .replace(/^E para/, 'X para').replace(/^F para/, 'Y para').replace(/Aperte R /, 'Aperte Start ');
 
 // Física simples
 const vel = new THREE.Vector3(), dir = new THREE.Vector3(), fwd = new THREE.Vector3(), right = new THREE.Vector3();
@@ -1186,12 +1239,13 @@ function toggleTruck() {
 }
 function shadowOff(v) { for (const c of truckColliders) c.h = v ? -1 : 99; }
 function driveTruck(dt) {
-  const thr = game.fuel > 0 ? (keys.has('up') ? 1 : 0) - (keys.has('down') ? 1 : 0) : 0;
-  const st = (keys.has('left') ? 1 : 0) - (keys.has('right') ? 1 : 0);
+  const kThr = (kbHeld.has('up') || touchHeld.has('up') ? 1 : 0) - (kbHeld.has('down') || touchHeld.has('down') ? 1 : 0);
+  const thr = game.fuel > 0 ? (kThr || (pad.rt - pad.lt)) : 0;
+  const st = ((keys.has('left') ? 1 : 0) - (keys.has('right') ? 1 : 0)) || -pad.lx;
   const off = !onRoad(truck.position.x, truck.position.z, .4);
   const vmax = (keys.has('run') ? 18 : 13) * (off ? .6 : 1);
-  if (thr > 0) tv += (tv < 0 ? 16 : 7) * dt;
-  else if (thr < 0) tv -= (tv > 0 ? 16 : 5) * dt;
+  if (thr > 0) tv += (tv < 0 ? 16 : 7) * dt * thr;
+  else if (thr < 0) tv -= (tv > 0 ? 16 : 5) * dt * -thr;
   else tv -= Math.sign(tv) * Math.min(Math.abs(tv), (off ? 6 : 3) * dt);
   if (keys.has('jump')) tv -= Math.sign(tv) * Math.min(Math.abs(tv), 22 * dt);
   tv = THREE.MathUtils.clamp(tv, -5, vmax);
@@ -1203,7 +1257,7 @@ function driveTruck(dt) {
   syncTruckColliders();
   let hit = truck.position.x < LIM.x0 || truck.position.x > LIM.x1 || truck.position.z < LIM.z0 || truck.position.z > LIM.z1;
   for (const c of truckColliders) for (const o of obstacles) if (!o.truck && o.h > 0 && Math.hypot(c.x - o.x, c.z - o.z) < c.r + o.r) hit = true;
-  if (hit) { truck.rotation.y = prevH; truck.position.x = prevX; truck.position.z = prevZ; syncTruckColliders(); sfx.bump(Math.min(1, Math.abs(tv) / 10)); tv = -tv * .25; }
+  if (hit) { truck.rotation.y = prevH; truck.position.x = prevX; truck.position.z = prevZ; syncTruckColliders(); sfx.bump(Math.min(1, Math.abs(tv) / 10)); rumble(Math.min(1, Math.abs(tv) / 8), .6, 260); tv = -tv * .25; }
   for (const w of wheels) w.rotation.x += tv * dt / .52;
   for (const p of steerers) p.rotation.y = steerA;
   tBody.rotation.z = THREE.MathUtils.clamp(-steerA * tv * .006, -.05, .05);
@@ -1819,6 +1873,7 @@ const minimap = (() => {
 
 function tick() {
   const dt = Math.min(clock.getDelta(), 1 / 30);
+  pollPad(dt);
   if (keys.has('camL')) yaw += dt * 2.2;
   if (keys.has('camR')) yaw -= dt * 2.2;
 
@@ -1835,6 +1890,7 @@ function tick() {
   if (keys.has('left')) dir.sub(right);
   const speed = keys.has('run') ? 7 : 3.6;
   if (dir.lengthSq()) dir.normalize().multiplyScalar(speed);
+  else if (pad.lx || pad.ly) { dir.addScaledVector(fwd, -pad.ly).addScaledVector(right, pad.lx); const m = Math.min(1, dir.length()); dir.normalize().multiplyScalar(speed * m); }
   vel.lerp(dir, Math.min(1, dt * (grounded ? 12 : 4)));
 
   let nx = p.x + vel.x * dt, nz = p.z + vel.z * dt;
@@ -1850,7 +1906,7 @@ function tick() {
   if (keys.has('jump') && grounded) { vy = JUMP; grounded = false; sfx.jump(); }
   vy -= GRAV * dt; p.y += vy * dt;
   const g = groundAt(p.x, p.z, p.y);
-  if (p.y <= g) { if (!grounded && vy < -4) { land = 1; sfx.land(surface(p.x, p.z), Math.min(1, -vy / 12)); } p.y = g; vy = 0; grounded = true; }
+  if (p.y <= g) { if (!grounded && vy < -4) { land = 1; sfx.land(surface(p.x, p.z), Math.min(1, -vy / 12)); rumble(.25, .4, 90); } p.y = g; vy = 0; grounded = true; }
   else if (p.y > g + .05) grounded = false;
 
   hs = Math.hypot(vel.x, vel.z);
@@ -1898,6 +1954,7 @@ function tick() {
   for (const c of clouds) { c.position.x += dt * .6; if (c.position.x > 120) c.position.x = -120; }
   window.__sky.position.copy(cam.position);
   game.update(dt);
+  if (lastInput === 'pad' && prompt.textContent) prompt.textContent = padLabel(prompt.textContent);
   minimap.update();
   sfx.update(dt, p);
   renderFrame(dt);
