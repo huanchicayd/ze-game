@@ -48,6 +48,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#bcd9ea;color:var(--in
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .mini{position:fixed;left:16px;bottom:16px;width:200px;height:200px;border-radius:50%;background:var(--panel);border:4px solid light-dark(#fff,#2a3a48);box-shadow:0 8px 24px rgba(0,0,0,.18);overflow:hidden}
 .mini canvas{width:100%;height:100%;display:block}
+.fps{position:fixed;left:232px;bottom:16px;background:rgba(20,33,43,.85);color:#fff;font:600 12px/16px Inter,sans-serif;padding:4px 8px;border-radius:8px;font-variant-numeric:tabular-nums;pointer-events:none}
+@media (max-width:600px){.fps{left:160px}}
 .mini-n{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#14212b;color:#fff;font:800 11px/20px Inter,sans-serif;text-align:center}
 @media (max-width:600px){.mini{width:132px;height:132px}}
 .modal{position:fixed;inset:0;background:rgba(10,18,26,.55);display:grid;place-items:center;padding:16px;z-index:10}
@@ -118,6 +120,7 @@ kbd{font:600 12px/1 Inter,sans-serif;background:light-dark(#fff,#223241);border:
   <ol class="steps" id="steps"><li>Frete</li><li>Fazenda</li><li>Carga</li><li>Check-in</li><li>Balança</li><li>Doca</li></ol>
 </div>
 <div class="mini" aria-label="Minimapa"><canvas id="mini" width="200" height="200"></canvas><span class="mini-n" id="miniN">N</span></div>
+<div class="fps" id="fps" hidden>— FPS</div>
 <div class="act" id="act" role="status"><span id="actTxt"></span><div class="bar"><i id="actBar"></i></div></div>
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="offers" hidden role="dialog" aria-modal="true" aria-labelledby="offTitle">
@@ -143,7 +146,8 @@ kbd{font:600 12px/1 Inter,sans-serif;background:light-dark(#fff,#223241);border:
     <li><kbd>E</kbd></li><li>na porta da conveniência: comer e recuperar vida</li>
     <li><kbd>R</kbd></li><li>a pé: voltar à praça · no caminhão: guincho até o posto</li>
     <li><kbd>M</kbd></li><li>liga e desliga o som</li>
-    <li><kbd>G</kbd></li><li>liga e desliga a oclusão (se ficar pesado)</li>
+    <li><kbd>G</kbd></li><li>qualidade Leve / Alta (oclusão ambiente)</li>
+    <li><kbd>P</kbd></li><li>mostra ou esconde o contador de FPS</li>
   </ul>
   <p class="cred">Sons: motor “<a href="https://opengameart.org/content/engine-loop-heavy-vehicletank">Engine-loop heavy vehicle/tank</a>” de Nayckron (CC-BY 3.0) e passos de <a href="https://opengameart.org/content/fantozzis-footsteps-grasssand-stone">Fantozzi</a> (CC0), via OpenGameArt.</p>
 </details>
@@ -165,12 +169,16 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// resolução dinâmica: começa moderada e se ajusta ao FPS medido
+let pr = Math.min(devicePixelRatio, 1.25), prMax = Math.min(devicePixelRatio, 1.5);
+renderer.setPixelRatio(pr);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;   // sombra recalculada a cada 2 quadros
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -196,10 +204,11 @@ gtao.updateGtaoMaterial({ radius: .6, distanceExponent: 1, thickness: 1, scale: 
 gtao.blendIntensity = .9;
 composer.addPass(gtao);
 composer.addPass(new OutputPass());
-let hq = true;
+let hq = false;   // modo Alta (tecla G): oclusão ambiente + pós-processamento
+gtao.enabled = false;
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
-  composer.setPixelRatio(Math.min(devicePixelRatio, 2)); composer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(pr); composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight);
   cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -227,7 +236,7 @@ sceneEnv(0x8ec2e6, 0xf6dcc0, 0x7fa85a, .55);
 const hemi = new THREE.HemisphereLight(0xfff4e6, 0x6c8a4a, .55);
 const sun = new THREE.DirectionalLight(0xffe2c0, 2.4);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 90 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(hemi, sun, sun.target);
@@ -811,7 +820,7 @@ function windMat(color) {
 }
 {
   const blade = new THREE.ConeGeometry(.045, .42, 3); blade.translate(0, .21, 0);
-  const N = 14000, grass = new THREE.InstancedMesh(blade, windMat(0xffffff), N);
+  const N = 9000, grass = new THREE.InstancedMesh(blade, windMat(0xffffff), N);
   const d = new THREE.Object3D(), c = new THREE.Color(); let k = 0;
   while (k < N) {
     const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * (WORLD + 6), x = Math.cos(a) * rr, z = Math.sin(a) * rr;
@@ -821,7 +830,7 @@ function windMat(color) {
   }
   grass.receiveShadow = true; scene.add(grass);
   const petal = new THREE.IcosahedronGeometry(.09, 0); petal.translate(0, .32, 0);
-  const F = 700, flowers = new THREE.InstancedMesh(petal, windMat(0xffffff), F), hues = [0, .08, .14, .8, .6];
+  const F = 450, flowers = new THREE.InstancedMesh(petal, windMat(0xffffff), F), hues = [0, .08, .14, .8, .6];
   for (k = 0; k < F;) {
     const a = rnd() * Math.PI * 2, rr = R(5, WORLD), x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     if (onPath(x, z) || blocked(x, z, .3)) continue;
@@ -830,16 +839,17 @@ function windMat(color) {
   }
   flowers.castShadow = true; scene.add(flowers);
 }
-// Nuvens low-poly
+// Nuvens low-poly (cada nuvem é uma malha só)
 const clouds = [];
 {
   const cm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, fog: false });
   for (let i = 0; i < 14; i++) {
-    const g = new THREE.Group();
+    const parts = [];
     for (let j = 0; j < 5; j++) {
-      const p = new THREE.Mesh(new THREE.IcosahedronGeometry(R(2, 4), 1), cm);
-      p.position.set(R(-5, 5), R(-1, 1.2), R(-2, 2)); p.scale.y = .6; g.add(p);
+      const geo = new THREE.IcosahedronGeometry(R(2, 4), 1);
+      geo.scale(1, .6, 1); geo.translate(R(-5, 5), R(-1, 1.2), R(-2, 2)); parts.push(geo);
     }
+    const g = new THREE.Mesh(mergeGeometries(parts), cm);
     const a = rnd() * Math.PI * 2, rr = R(30, 110);
     g.position.set(Math.cos(a) * rr, R(32, 48), Math.sin(a) * rr); g.rotation.y = rnd() * 6;
     scene.add(g); clouds.push(g);
@@ -1104,7 +1114,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF' && !e.repeat && game.fuelKey()) {}
   else if (e.code === 'KeyF' && !driving && actions.Acenar) { waving = true; if (current === actions.Acenar) current = null; }
   if (e.code === 'KeyE' && !e.repeat && !game.interact()) toggleTruck();
-  if (e.code === 'KeyG') { hq = !hq; gtao.enabled = hq; }
+  if (e.code === 'KeyG') { hq = !hq; gtao.enabled = hq; prMax = Math.min(devicePixelRatio, hq ? 2 : 1.5); resize(); }
+  if (e.code === 'KeyP') fpsEl.hidden = !fpsEl.hidden;
   if (e.code === 'KeyM') sfx.toggle();
   if (e.code === 'KeyH' && driving) sfx.horn(true);
   if (e.code === 'KeyR') {
@@ -1512,6 +1523,7 @@ const game = (() => {
   const heartPath = 'M12 21s-7.5-4.6-10-9.2C.3 8.4 2.2 4 6.2 4c2.3 0 3.8 1.3 5.8 3.6C14 5.3 15.5 4 17.8 4c4 0 5.9 4.4 4.2 7.8C19.5 16.4 12 21 12 21z';
   const tTxt = kg => (kg / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '\u00a0t';
   let heartsShown = -1, objShown = '', stepShown = -2;
+  let hudT = 1;
   function drawHearts() {
     if (heartsShown === st.hearts) return; heartsShown = st.hearts;
     let h = '';
@@ -1630,7 +1642,10 @@ const game = (() => {
     if (driving && st.fuel <= 0) hint = 'Sem combustível. Aperte R para chamar o guincho';
     if (hint) { prompt.textContent = hint; prompt.classList.add('on'); }
 
-    // ---- HUD ----
+    // ---- HUD (atualizado ~15 vezes por segundo para poupar o navegador) ----
+    hudT += dt;
+    if (hudT >= .066) {
+    hudT = 0;
     drawHearts();
     $('fuelBar').style.width = st.fuel.toFixed(1) + '%';
     $('fuelTxt').textContent = Math.round(st.fuel) + '%';
@@ -1651,6 +1666,7 @@ const game = (() => {
     const act = $('act');
     if (actLabel) { act.classList.add('on'); $('actTxt').textContent = actLabel; $('actBar').style.width = Math.min(100, actVal * 100).toFixed(1) + '%'; }
     else act.classList.remove('on');
+    }
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
   }
   return { update, interact, fuelKey, get fuel() { return st.fuel; }, get modalOpen() { return modalOpen; }, get target() { return st.target; }, rescue() { st.fuel = Math.max(st.fuel, 25); } };
@@ -1707,7 +1723,7 @@ const minimap = (() => {
   let dpr = 0, frame = 0;
   const fw = new THREE.Vector3();
   function update() {
-    if ((frame++ & 1) === 1) return;                           // desenha a cada 2 quadros
+    if (frame++ % 3) return;                                    // desenha a cada 3 quadros
     const size = cv.clientWidth; if (!size) return;
     const want = Math.min(2, devicePixelRatio || 1);
     if (dpr !== want || cv.width !== Math.round(size * want)) { dpr = want; cv.width = cv.height = Math.round(size * dpr); }
@@ -1844,10 +1860,55 @@ function tick() {
   game.update(dt);
   minimap.update();
   sfx.update(dt, p);
-  composer.render(dt);
+  renderFrame(dt);
   requestAnimationFrame(tick);
 }
 setTimeout(() => { if (!document.pointerLockElement) tip.style.opacity = 0; }, 9000);
+
+// ===== Desempenho =====
+const fpsEl = document.getElementById('fps');
+let frameN = 0, fpsAcc = 0, fpsFrames = 0, lowStreak = 0;
+function renderFrame(dt) {
+  if ((frameN++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
+  if (hq) composer.render(dt); else renderer.render(scene, cam);
+  // mede o FPS a cada ~1 s e ajusta a resolução interna
+  fpsAcc += dt; fpsFrames++;
+  if (fpsAcc >= 1) {
+    const fps = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0;
+    if (fps < 45 && pr > .6) { lowStreak++; if (lowStreak >= 2) { pr = Math.max(.6, +(pr - .15).toFixed(2)); resize(); lowStreak = 0; } }
+    else if (fps > 57 && pr < prMax) { pr = Math.min(prMax, +(pr + .1).toFixed(2)); resize(); lowStreak = 0; }
+    else lowStreak = 0;
+    fpsEl.textContent = `${Math.round(fps)} FPS · ${hq ? 'Alta' : 'Leve'} · ${Math.round(pr * 100)}%`;
+  }
+}
+// Junta objetos estáticos com o mesmo material em poucas malhas (por blocos de 60 m, para manter o recorte de câmera)
+function mergeStatic() {
+  scene.updateMatrixWorld(true);
+  const skip = new Set(), mark = o => o && o.traverse(c => skip.add(c));
+  [truck, player, gates.farm.a, gates.farm.b, gates.barrier.piv, gates.stream, window.__sky, ...gates.doors, ...clouds].forEach(mark);
+  const buckets = new Map(), v = new THREE.Vector3();
+  scene.traverse(o => {
+    if (!o.isMesh || skip.has(o) || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material)) return;
+    if (o.material.transparent || o.material.isShaderMaterial) return;
+    const g = o.geometry, attrs = Object.keys(g.attributes).sort().join(',');
+    v.setFromMatrixPosition(o.matrixWorld);
+    const key = [o.material.uuid, !!g.index, attrs, o.castShadow, o.receiveShadow, Math.floor(v.x / 60), Math.floor(v.z / 60)].join('|');
+    if (!buckets.has(key)) buckets.set(key, { mat: o.material, cs: o.castShadow, rs: o.receiveShadow, items: [] });
+    buckets.get(key).items.push(o);
+  });
+  let before = 0, after = 0;
+  for (const b of buckets.values()) {
+    before += b.items.length;
+    if (b.items.length < 2) { after++; continue; }
+    const geos = b.items.map(o => { const gg = o.geometry.clone(); gg.applyMatrix4(o.matrixWorld); gg.morphAttributes = {}; return gg; });
+    const merged = mergeGeometries(geos, false);
+    if (!merged) { after += b.items.length; continue; }
+    for (const o of b.items) o.parent.remove(o);
+    const m = new THREE.Mesh(merged, b.mat); m.castShadow = b.cs; m.receiveShadow = b.rs; m.matrixAutoUpdate = false; scene.add(m); after++;
+  }
+  console.info(`[perf] malhas estáticas: ${before} → ${after}`);
+}
+mergeStatic();
 resize();
 tick();
 }

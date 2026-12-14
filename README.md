@@ -16,7 +16,8 @@ Jogo 3D no navegador: o Zé pega um frete na transportadora, carrega grãos na f
 | H | buzina |
 | R | voltar à praça · guincho até o posto |
 | M | som liga/desliga |
-| G | oclusão ambiente liga/desliga (desempenho) |
+| G | qualidade Leve (padrão) ou Alta |
+| P | contador de FPS |
 
 ## Rodar localmente
 Precisa de um servidor HTTP (abrir o arquivo direto bloqueia o carregamento do modelo):
