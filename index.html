@@ -367,15 +367,84 @@ const obstacles = [];
 const solid = (x, z, r, h) => obstacles.push({ x, z, r, h });
 const shade = m => { m.castShadow = m.receiveShadow = true; return m; };
 
-// Fonte central
+// Fonte central: clássica em pedra (tanque com moldura, balaústre, dois pratos, cortinas de água e respingos)
+const fxAnim = [];   // animações de água (ondas, cortinas, respingos)
+const waterMats = [];   // trocadas entre leve e com refração conforme a qualidade
 {
-  const st = new THREE.MeshStandardMaterial({ color: 0xbfb6a6, roughness: .8 });
-  const water = new THREE.MeshStandardMaterial({ color: 0x5fb3d9, roughness: .15, metalness: .1 });
-  const b = shade(new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.4, .6, 32), st)); b.position.y = .3;
-  const w = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 1.95, .05, 32), water); w.position.y = .58;
-  const c = shade(new THREE.Mesh(new THREE.CylinderGeometry(.25, .35, 1.6, 16), st)); c.position.y = 1.1;
-  const top = shade(new THREE.Mesh(new THREE.CylinderGeometry(.8, .5, .25, 24), st)); top.position.y = 1.9;
-  scene.add(b, w, c, top); solid(0, 0, 2.4, .6);
+  let seed = 11; const rr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const tex = (w, h, paint, rep = [1, 1], srgb = true) => { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...rep); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const stoneT = (base, spots, rep) => tex(512, 512, (g, w, h) => { g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) { const r = 20 + rr() * 70, gr = g.createRadialGradient(0, 0, 0, 0, 0, r); gr.addColorStop(0, `rgba(${spots},.10)`); gr.addColorStop(1, `rgba(${spots},0)`); g.save(); g.translate(rr() * w, rr() * h); g.fillStyle = gr; g.fillRect(-r, -r, r * 2, r * 2); g.restore(); }
+    for (let i = 0; i < 9000; i++) { g.fillStyle = rr() < .5 ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.08)'; g.fillRect(rr() * w, rr() * h, 1.5, 1.5); } }, rep);
+  const waterNormal = (() => { const n = 512, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), img = g.createImageData(n, n);
+    const waves = Array.from({ length: 22 }, (_, i) => { const f = i < 8 ? 4 : i < 16 ? 10 : 22; return { kx: Math.round((rr() * 2 - 1) * f) || 1, ky: Math.round((rr() * 2 - 1) * f) || 2, a: (i < 8 ? 1 : i < 16 ? .35 : .12) * (.5 + rr() * .5), p: rr() * 6.28 }; });
+    const Hh = (x, y) => waves.reduce((s, w) => s + w.a * Math.sin(2 * Math.PI * (w.kx * x + w.ky * y) / n + w.p), 0);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const dx = Hh(x + 1, y) - Hh(x - 1, y), dy = Hh(x, y + 1) - Hh(x, y - 1), l = Math.hypot(dx, dy, 1.2), i = (y * n + x) * 4;
+      img.data[i] = (-dx / l * .5 + .5) * 255; img.data[i + 1] = (-dy / l * .5 + .5) * 255; img.data[i + 2] = (1.2 / l * .5 + .5) * 255; img.data[i + 3] = 255; }
+    g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+  const causticT = (() => { const n = 256, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), img = g.createImageData(n, n);
+    const P = Array.from({ length: 42 }, () => [rr() * n, rr() * n]);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let f1 = 1e9, f2 = 1e9;
+      for (const [px, py] of P) { let dx = Math.abs(x - px), dy = Math.abs(y - py); dx = Math.min(dx, n - dx); dy = Math.min(dy, n - dy); const d = Math.hypot(dx, dy); if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d; }
+      const wob = Math.sin(x * .09) * Math.cos(y * .07) * 1.5, v = Math.pow(Math.max(0, 1 - (f2 - f1 + wob * .3) / 4.5), 4) * 255, i = (y * n + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+    g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+  const fallA = tex(256, 256, (g, w, h) => { g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 140; i++) { const x = rr() * w, len = 40 + rr() * 200, y = rr() * h, a = .25 + rr() * .6, wd = 1 + rr() * 3;
+      for (const oy of [0, -h, h]) { const gr = g.createLinearGradient(0, y + oy, 0, y + oy + len); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x, y + oy, wd, len); } } }, [6, 1], false);
+  const dotT = tex(64, 64, g => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
+
+  // água: versão leve (reflexo + ondas) e versão com refração (modo Alta)
+  const waterPair = (color, depth) => {
+    const n1 = waterNormal.clone(), n2 = waterNormal.clone(); n1.needsUpdate = n2.needsUpdate = true; n1.repeat.set(2.2, 2.2); n2.repeat.set(5.3, 5.3);
+    fxAnim.push(dt => { n1.offset.x += dt * .018; n1.offset.y += dt * .011; n2.offset.x -= dt * .03; n2.offset.y += dt * .024; });
+    const lite = new THREE.MeshPhysicalMaterial({ color, roughness: .04, metalness: .05, transparent: true, opacity: .72, normalMap: n1, normalScale: new THREE.Vector2(.3, .3),
+      clearcoat: 1, clearcoatRoughness: .03, clearcoatNormalMap: n2, clearcoatNormalScale: new THREE.Vector2(.5, .5), envMapIntensity: 1.3, depthWrite: false });
+    const full = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: .03, ior: 1.333, transmission: 1, thickness: .5, attenuationColor: new THREE.Color(color), attenuationDistance: depth,
+      normalMap: n1, normalScale: new THREE.Vector2(.28, .28), clearcoat: 1, clearcoatRoughness: .02, clearcoatNormalMap: n2, clearcoatNormalScale: new THREE.Vector2(.5, .5), envMapIntensity: 1.2 });
+    return { lite, full };
+  };
+  const water = (r, y, seg) => { const p = waterPair(0x5cc0dc, 2.6), m = new THREE.Mesh(new THREE.CircleGeometry(r, seg), p.lite); m.rotation.x = -Math.PI / 2; m.position.y = y; m.renderOrder = 2; waterMats.push({ mesh: m, ...p }); return m; };
+  const fall = (speed) => { const a = fallA.clone(); a.needsUpdate = true; fxAnim.push(dt => { a.offset.y += dt * speed; });
+    return new THREE.MeshStandardMaterial({ color: 0xe6f6ff, roughness: .1, alphaMap: a, transparent: true, opacity: .85, depthWrite: false, side: THREE.DoubleSide, emissive: 0x3a6f80, emissiveIntensity: .25 }); };
+  const smoothP = (pts, n = 4) => new THREE.SplineCurve(pts.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(pts.length * n).map(v => new THREE.Vector2(Math.max(.001, v.x), v.y));
+  const lathe = (pts, mat, seg = 64) => { mat.side = THREE.DoubleSide; return shade(new THREE.Mesh(new THREE.LatheGeometry(smoothP(pts), seg), mat)); };
+
+  const g = new THREE.Group(); scene.add(g);
+  const pedra = new THREE.MeshStandardMaterial({ color: 0xe2d6bf, roughness: .78, map: stoneT('#e2d6bf', '120,100,70', [3, 1]) });
+  const pedraEscura = new THREE.MeshStandardMaterial({ color: 0xcdbfa4, roughness: .82, map: stoneT('#cdbfa4', '90,75,50', [2, 1]) });
+  // tanque e fundo com cáusticas
+  g.add(lathe([[2.75, .14], [2.75, .55], [2.7, .62], [2.72, .7], [3.2, .72], [3.26, .66], [3.15, .6], [3.1, .5], [3.12, .2], [3.24, .12], [3.24, 0]], pedra, 96));
+  {
+    const t1 = causticT.clone(), t2 = causticT.clone(); t1.needsUpdate = t2.needsUpdate = true; t1.repeat.set(2.6, 2.6); t2.repeat.set(3.56, 3.56);
+    const fm = new THREE.MeshStandardMaterial({ color: 0xd8ccb2, map: stoneT('#d8ccb2', '90,75,50', [3, 3]), roughness: .85, emissive: 0x8fdcf0, emissiveMap: t1, emissiveIntensity: .28, lightMap: t2, lightMapIntensity: .7 });
+    const f = new THREE.Mesh(new THREE.CircleGeometry(2.76, 96), fm); f.rotation.x = -Math.PI / 2; f.position.y = .14; f.receiveShadow = true; g.add(f);
+    fxAnim.push(dt => { t1.offset.x += dt * .05; t1.offset.y += dt * .03; t2.offset.x -= dt * .035; t2.offset.y += dt * .045; });
+  }
+  g.add(water(2.74, .56, 96));
+  // coluna em balaústre, pratos e remate
+  g.add(lathe([[.001, .14], [.62, .14], [.62, .3], [.5, .36], [.34, .44], [.3, .6], [.42, .82], [.42, .96], [.28, 1.12], [.24, 1.3], [.32, 1.38], [.001, 1.38]], pedra));
+  const prato = (s, y0) => lathe([[.001, y0 + .3 * s], [.7 * s, y0 + .34 * s], [1.3 * s, y0 + .44 * s], [1.4 * s, y0 + .5 * s], [1.46 * s, y0 + .56 * s], [1.52 * s, y0 + .52 * s], [1.5 * s, y0 + .42 * s], [1.2 * s, y0 + .26 * s], [.7 * s, y0 + .1 * s], [.3 * s, y0], [.001, y0 - .02]], pedra);
+  g.add(prato(1, 1.3)); g.add(water(1.36, 1.72, 64));
+  const c1 = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 1.16, 72, 1, true), fall(.8)); c1.position.y = 1.15; g.add(c1);
+  g.add(lathe([[.001, 1.7], [.26, 1.7], [.18, 1.84], [.24, 2.0], [.16, 2.2], [.2, 2.36], [.001, 2.4]], pedra));
+  g.add(prato(.52, 2.36)); g.add(water(.7, 2.59, 48));
+  const c2 = new THREE.Mesh(new THREE.CylinderGeometry(.78, .9, .88, 48, 1, true), fall(.9)); c2.position.y = 2.17; g.add(c2);
+  g.add(lathe([[.001, 2.56], [.14, 2.58], [.09, 2.7], [.16, 2.84], [.1, 2.98], [.04, 3.04], [.001, 3.06]], pedraEscura, 32));
+  const jet = new THREE.Mesh(new THREE.CylinderGeometry(.03, .06, .7, 12, 1, true), fall(-1.4)); jet.position.y = 3.4; g.add(jet);
+  // respingos
+  {
+    const count = 260, pos = new Float32Array(count * 3), vel = new Float32Array(count * 3), life = new Float32Array(count);
+    const ring = (r, y, up) => () => { const a = Math.random() * 6.283; return { p: [Math.cos(a) * r, y, Math.sin(a) * r], v: [Math.cos(a) * (.3 + Math.random() * .6), up * (.4 + Math.random() * .8), Math.sin(a) * (.3 + Math.random() * .6)] }; };
+    const em = [ring(1.62, .58, 1), ring(.85, 1.74, .8), () => ({ p: [0, 3.75, 0], v: [(Math.random() - .5) * 1.4, .5 + Math.random(), (Math.random() - .5) * 1.4] })];
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const spawn = i => { const p = em[Math.floor(Math.random() * em.length)](); pos.set(p.p, i * 3); vel.set(p.v, i * 3); life[i] = .4 + Math.random() * .5; };
+    for (let i = 0; i < count; i++) { spawn(i); life[i] *= Math.random(); }
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: .07, map: dotT, transparent: true, depthWrite: false, opacity: .85 })); pts.frustumCulled = false; g.add(pts);
+    fxAnim.push(dt => { if (Math.hypot(player.position.x, player.position.z) > 60) return;   // longe da praça não precisa simular
+      for (let i = 0; i < count; i++) { life[i] -= dt; if (life[i] <= 0) spawn(i); vel[i * 3 + 1] -= 9.8 * dt; for (let k = 0; k < 3; k++) pos[i * 3 + k] += vel[i * 3 + k] * dt; } geo.attributes.position.needsUpdate = true; });
+  }
+  solid(0, 0, 3.3, .72);
 }
 
 // Árvores low-poly
@@ -1148,7 +1217,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF' && !e.repeat && game.fuelKey()) {}
   else if (e.code === 'KeyF' && !driving && actions.Acenar) { waving = true; if (current === actions.Acenar) current = null; }
   if (e.code === 'KeyE' && !e.repeat && !game.interact()) toggleTruck();
-  if (e.code === 'KeyG') { hq = !hq; gtao.enabled = hq; prMax = Math.min(devicePixelRatio, hq ? 2 : 1.5); resize(); }
+  if (e.code === 'KeyG') { hq = !hq; gtao.enabled = hq; prMax = Math.min(devicePixelRatio, hq ? 2 : 1.5); for (const w of waterMats) w.mesh.material = hq ? w.full : w.lite; resize(); }
   if (e.code === 'KeyP') fpsEl.hidden = !fpsEl.hidden;
   if (e.code === 'KeyM') sfx.toggle();
   if (e.code === 'KeyH' && driving) sfx.horn(true);
@@ -1801,7 +1870,7 @@ const minimap = (() => {
   // praça: caminhos de pedra, anel, fonte e casas
   line(0, -57, 0, 57, 2.5, '#e2d6bd'); line(-57, 0, 57, 0, 2.5, '#e2d6bd');
   { const [a, b] = P(0, 0); g.strokeStyle = '#e2d6bd'; g.lineWidth = 2.5 * S; g.beginPath(); g.arc(a, b, 10.25 * S, 0, 7); g.stroke(); }
-  circ(0, 0, 4, '#e2d6bd'); circ(0, 0, 2.2, '#6fb7df');
+  circ(0, 0, 4, '#e2d6bd'); circ(0, 0, 3.25, '#e7dcc6'); circ(0, 0, 2.75, '#6fb7df');
   for (const [x, z] of [[18, -17], [-19, 17], [20, 18]]) rect(x - 2.2, z - 2.2, x + 2.2, z + 2.2, '#c9b79a');
   { const [a, b] = P(-21, -21); g.save(); g.translate(a, b); g.rotate(-Math.PI / 4); g.fillStyle = '#1f4fa8'; g.fillRect(-6 * S, -4 * S, 12 * S, 8 * S); g.restore(); }
 
@@ -1874,6 +1943,7 @@ const minimap = (() => {
 function tick() {
   const dt = Math.min(clock.getDelta(), 1 / 30);
   pollPad(dt);
+  for (const f of fxAnim) f(dt);
   if (keys.has('camL')) yaw += dt * 2.2;
   if (keys.has('camR')) yaw -= dt * 2.2;
 
