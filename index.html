@@ -174,11 +174,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 // resolução dinâmica: começa moderada e se ajusta ao FPS medido
-let pr = Math.min(devicePixelRatio, 1.25), prMax = Math.min(devicePixelRatio, 1.5);
+let pr = Math.min(devicePixelRatio, 1.25) >= 1.25 ? 1.25 : 1, prMax = Math.min(devicePixelRatio, 1.5);
 renderer.setPixelRatio(pr);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.shadowMap.autoUpdate = false;   // sombra recalculada a cada 2 quadros
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -1140,7 +1139,7 @@ function groundAt(x, z, y) {
   for (const o of obstacles) if (o.h < 50 && Math.hypot(x - o.x, z - o.z) < o.r && y >= o.h - .3) g = Math.max(g, o.h);
   return g;
 }
-const camTarget = new THREE.Vector3(), camWant = new THREE.Vector3();
+const camTarget = new THREE.Vector3(), camWant = new THREE.Vector3(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
 const prompt = document.getElementById('prompt');
 const doorPos = () => { const h = truck.rotation.y; return new THREE.Vector3(truck.position.x + Math.cos(h) * 1.9 + Math.sin(h) * 2.2, 0, truck.position.z - Math.sin(h) * 1.9 + Math.cos(h) * 2.2); };
 function toggleTruck() {
@@ -1674,7 +1673,7 @@ const game = (() => {
 
 // ===== Minimapa: mapa base desenhado uma vez, girado com a câmera a cada quadro =====
 const minimap = (() => {
-  const S = 4, X0 = -210, Z0 = -110, W = 320, H = 320;          // 4 px por metro
+  const S = 3, X0 = -210, Z0 = -110, W = 320, H = 320;          // 3 px por metro
   const base = document.createElement('canvas'); base.width = W * S; base.height = H * S;
   const g = base.getContext('2d');
   const P = (x, z) => [(x - X0) * S, (z - Z0) * S];
@@ -1723,7 +1722,7 @@ const minimap = (() => {
   let dpr = 0, frame = 0;
   const fw = new THREE.Vector3();
   function update() {
-    if (frame++ % 3) return;                                    // desenha a cada 3 quadros
+    frame++;
     const size = cv.clientWidth; if (!size) return;
     const want = Math.min(2, devicePixelRatio || 1);
     if (dpr !== want || cv.width !== Math.round(size * want)) { dpr = want; cv.width = cv.height = Math.round(size * dpr); }
@@ -1846,14 +1845,15 @@ function tick() {
     let d = truck.rotation.y + Math.PI - yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     yaw += d * Math.min(1, dt * 2.5);
   }
-  camTarget.lerp(new THREE.Vector3(p.x, p.y + (driving ? 2.6 : 1.6), p.z), Math.min(1, dt * 10));
-  const sh = driving ? new THREE.Vector3() : new THREE.Vector3(right.x * .6, 0, right.z * .6);
+  camTarget.lerp(_v1.set(p.x, p.y + (driving ? 2.6 : 1.6), p.z), Math.min(1, dt * 10));
+  const sh = driving ? _v2.set(0, 0, 0) : _v2.set(right.x * .6, 0, right.z * .6);
   camWant.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(driving ? dist * 2 : dist).add(camTarget).add(sh);
   camWant.y = Math.max(camWant.y, .4);
   cam.position.lerp(camWant, Math.min(1, dt * 12));
   cam.lookAt(camTarget.x + sh.x, camTarget.y, camTarget.z + sh.z);
 
-  sun.position.set(p.x + 14, 24, p.z + 8); sun.target.position.set(p.x, 0, p.z);
+  { const step = 48 / 2048, sx = Math.round(p.x / step) * step, sz = Math.round(p.z / step) * step;   // alinha à grade de texels da sombra
+    sun.position.set(sx + 14, 24, sz + 8); sun.target.position.set(sx, 0, sz); }
   wind.value += dt;
   for (const c of clouds) { c.position.x += dt * .6; if (c.position.x > 120) c.position.x = -120; }
   window.__sky.position.copy(cam.position);
@@ -1867,17 +1867,20 @@ setTimeout(() => { if (!document.pointerLockElement) tip.style.opacity = 0; }, 9
 
 // ===== Desempenho =====
 const fpsEl = document.getElementById('fps');
-let frameN = 0, fpsAcc = 0, fpsFrames = 0, lowStreak = 0;
+let lastT = 0, frameN = 0, fpsAcc = 0, fpsFrames = 0, lowStreak = 0, highStreak = 0, prCool = 3;
+const PR_STEPS = [2, 1.5, 1.25, 1, .85, .7];
 function renderFrame(dt) {
-  if ((frameN++ & 1) === 0) renderer.shadowMap.needsUpdate = true;
+  frameN++;
   if (hq) composer.render(dt); else renderer.render(scene, cam);
-  // mede o FPS a cada ~1 s e ajusta a resolução interna
-  fpsAcc += dt; fpsFrames++;
+  // mede o FPS a cada ~1 s; muda a resolução só em degraus, com histerese e pausa de 5 s entre mudanças
+  const now = performance.now(), real = Math.min(.5, (now - (lastT || now)) / 1000); lastT = now;   // tempo real (o dt do jogo é limitado)
+  fpsAcc += real; fpsFrames++; prCool -= real;
   if (fpsAcc >= 1) {
     const fps = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0;
-    if (fps < 45 && pr > .6) { lowStreak++; if (lowStreak >= 2) { pr = Math.max(.6, +(pr - .15).toFixed(2)); resize(); lowStreak = 0; } }
-    else if (fps > 57 && pr < prMax) { pr = Math.min(prMax, +(pr + .1).toFixed(2)); resize(); lowStreak = 0; }
-    else lowStreak = 0;
+    lowStreak = fps < 40 ? lowStreak + 1 : 0; highStreak = fps > 58 ? highStreak + 1 : 0;
+    const i = PR_STEPS.findIndex(v => v <= pr + .001);
+    if (prCool <= 0 && lowStreak >= 3 && i < PR_STEPS.length - 1) { pr = PR_STEPS[i + 1]; resize(); prCool = 5; lowStreak = 0; }
+    else if (prCool <= 0 && highStreak >= 6 && i > 0 && PR_STEPS[i - 1] <= prMax) { pr = PR_STEPS[i - 1]; resize(); prCool = 5; highStreak = 0; }
     fpsEl.textContent = `${Math.round(fps)} FPS · ${hq ? 'Alta' : 'Leve'} · ${Math.round(pr * 100)}%`;
   }
 }
