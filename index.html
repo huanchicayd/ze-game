@@ -76,22 +76,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#bcd9ea;color:var(--in
 .why{font-size:12px;line-height:16px;color:#b42318;font-weight:600;text-align:right;max-width:150px}
 .hud ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center}
 kbd{font:600 12px/1 Inter,sans-serif;background:light-dark(#fff,#223241);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:4px 6px;white-space:nowrap}
-#boot{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:#163d86;color:#fff;transition:opacity .25s ease}
+#boot{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:#163d86;color:#fff;transition:opacity .3s ease}
 #boot.out{opacity:0;pointer-events:none}
-.b-card{width:min(440px,100%);display:grid;gap:16px;justify-items:start}
-.b-truck{width:120px;height:64px;animation:bob 1.2s ease-in-out infinite}
-@keyframes bob{50%{transform:translateY(-4px)}}
-#boot h1{margin:0;font-size:40px;line-height:48px;font-weight:800}#boot h1 span{font-weight:600;font-size:20px;opacity:.75}
-.b-bar{width:100%;height:12px;border-radius:6px;background:rgba(255,255,255,.18);overflow:hidden}
-.b-bar i{display:block;height:100%;width:0;background:#ff7a1a;border-radius:6px;transition:width .2s linear}
-.b-row{width:100%;display:flex;justify-content:space-between;gap:16px;font-size:14px;line-height:20px}.b-row b{font-variant-numeric:tabular-nums}
-.b-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-.b-steps li{font-size:12px;line-height:16px;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.12);opacity:.7}
-.b-steps li.on{opacity:1;background:rgba(255,122,26,.35)}.b-steps li.ok{opacity:1;background:rgba(47,143,78,.55)}
-#bootPlay{min-height:48px;padding:0 24px;border:0;border-radius:12px;background:#ff7a1a;color:#14212b;font:800 16px Inter,system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;gap:8px}
-#bootPlay:hover{background:#ff8f3d}#bootPlay:focus-visible{outline:3px solid #fff;outline-offset:3px}
-#bootPlay kbd{background:rgba(20,33,43,.15);border:0;color:#14212b}
-.b-tip{margin:0;font-size:14px;line-height:20px;opacity:.8}.b-err{margin:0;font-size:14px;color:#ffd2cc}
+.b-card{width:min(360px,100%);display:grid;gap:12px;justify-items:center}
+.b-bar{width:100%;height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
+.b-bar i{display:block;height:100%;width:0;background:#ff7a1a;border-radius:4px;transition:width .2s linear}
+#bootPct{font:700 16px/24px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.b-err{margin:0;font-size:14px;line-height:20px;color:#ffd2cc;text-align:center}
 .tip{position:fixed;top:196px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-weight:600;pointer-events:none;transition:opacity .4s}
 .prompt{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 16px;font-weight:600;pointer-events:none;opacity:0;transition:opacity .2s}
 .prompt.on{opacity:1}
@@ -107,17 +98,10 @@ kbd{font:600 12px/1 Inter,sans-serif;background:light-dark(#fff,#223241);border:
 @media (max-width:600px){.stats{top:auto;bottom:220px;min-width:180px;padding:8px 12px}.obj{top:72px}.toast{top:200px;white-space:normal}.tip{display:none}.snd span{display:none}}
 </style>
 <canvas id="c" tabindex="0"></canvas>
-<div id="boot" role="dialog" aria-labelledby="bootTitle">
+<div id="boot">
   <div class="b-card">
-    <svg class="b-truck" viewBox="0 0 120 64" aria-hidden="true"><rect x="4" y="16" width="64" height="30" rx="3" fill="#b5793f"/><rect x="8" y="20" width="56" height="3" fill="#6e4524"/><rect x="8" y="28" width="56" height="3" fill="#6e4524"/><rect x="8" y="36" width="56" height="3" fill="#6e4524"/><path d="M70 12h26l14 18v16H70z" fill="#1f4fa8"/><path d="M76 18h17l9 12H76z" fill="#9fc3d6"/><rect x="2" y="44" width="110" height="6" rx="2" fill="#2a2f35"/><circle cx="22" cy="52" r="8" fill="#161616"/><circle cx="22" cy="52" r="3.5" fill="#b9c1c8"/><circle cx="46" cy="52" r="8" fill="#161616"/><circle cx="46" cy="52" r="3.5" fill="#b9c1c8"/><circle cx="92" cy="52" r="8" fill="#161616"/><circle cx="92" cy="52" r="3.5" fill="#b9c1c8"/></svg>
-    <h1 id="bootTitle">Zé <span>· frete de grãos</span></h1>
     <div class="b-bar" role="progressbar" aria-label="Carregando o jogo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bootBar"><i id="bootFill"></i></div>
-    <div class="b-row"><span id="bootStep">Carregando motor 3D…</span><b id="bootPct">0%</b></div>
-    <ul class="b-steps" id="bootSteps">
-      <li data-k="engine">Motor 3D</li><li data-k="model">Personagem</li><li data-k="sound">Sons</li><li data-k="scene">Cenário</li><li data-k="shaders">Gráficos</li>
-    </ul>
-    <button id="bootPlay" hidden>Jogar <kbd>Enter</kbd></button>
-    <p class="b-tip" id="bootTip">Dica: pegue um frete no quadro da transportadora, na praça.</p>
+    <b id="bootPct">0%</b>
     <p class="b-err" id="bootErr" hidden></p>
   </div>
 </div>
@@ -203,32 +187,21 @@ const canvas = document.getElementById('c');
 // ===== Tela de carregamento: progresso real por etapa; o jogo só aparece com tudo pronto =====
 const boot = (() => {
   const W = { engine: .1, model: .5, sound: .2, scene: .05, shaders: .15 }, prog = { engine: 1 };
-  const $ = id => document.getElementById(id), LABEL = { model: 'Baixando o Zé…', sound: 'Carregando sons…', scene: 'Montando o cenário…', shaders: 'Preparando gráficos…' };
-  const TIPS = ['Dica: pegue um frete no quadro da transportadora, na praça.', 'Dica: o caminhão leva até 14 t. Fretes maiores aparecem como incompatíveis.',
-    'Dica: pare ao lado da bomba e aperte F para abastecer.', 'Dica: o Zé recupera a vida comendo na conveniência.', 'Dica: no minimapa, o círculo laranja é o seu objetivo.'];
-  let tip = 0; const tipT = setInterval(() => { tip = (tip + 1) % TIPS.length; $('bootTip').textContent = TIPS[tip]; }, 3500);
-  function paint(stepKey) {
+  const $ = id => document.getElementById(id);
+  function paint() {
     let v = 0; for (const k in W) v += W[k] * Math.min(1, prog[k] || 0);
     const p = Math.round(v * 100);
     $('bootFill').style.width = p + '%'; $('bootPct').textContent = p + '%'; $('bootBar').setAttribute('aria-valuenow', p);
-    if (stepKey && LABEL[stepKey]) $('bootStep').textContent = LABEL[stepKey];
-    document.querySelectorAll('#bootSteps li').forEach(li => { const f = prog[li.dataset.k] || 0; li.className = f >= 1 ? 'ok' : f > 0 ? 'on' : ''; });
   }
   paint();
   let resolveAll; const ready = new Promise(r => resolveAll = r);
-  const api = {
-    set(k, f) { prog[k] = Math.max(prog[k] || 0, f); paint(k); if (Object.keys(W).every(x => (prog[x] || 0) >= 1)) resolveAll(); },
+  return {
+    set(k, f) { prog[k] = Math.max(prog[k] || 0, f); paint(); if (Object.keys(W).every(x => (prog[x] || 0) >= 1)) resolveAll(); },
     fail(msg) { const e = $('bootErr'); e.hidden = false; e.textContent = msg; },
     ready,
-    finish() {
-      clearInterval(tipT);
-      $('bootStep').textContent = 'Tudo pronto'; const btn = $('bootPlay'); btn.hidden = false; btn.focus();
-      const go = () => { removeEventListener('keydown', onKey, true); if (api.onPlay) api.onPlay(); $('boot').classList.add('out'); setTimeout(() => $('boot').remove(), 300); canvas.focus(); };
-      const onKey = e => { if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') { e.preventDefault(); e.stopImmediatePropagation(); go(); } };
-      btn.addEventListener('click', go); addEventListener('keydown', onKey, true);
-    }
+    // terminou: some sozinha e o jogo aparece
+    finish() { const el = $('boot'); el.classList.add('out'); setTimeout(() => el.remove(), 350); canvas.focus(); if (this.onPlay) this.onPlay(); }
   };
-  return api;
 })();
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 // resolução dinâmica: começa moderada e se ajusta ao FPS medido
@@ -1985,7 +1958,7 @@ Promise.all([modelReady, document.fonts ? document.fonts.ready : null]).then(asy
   try { await renderer.compileAsync(scene, cam); } catch (_) { renderer.compile(scene, cam); }
   renderFrame(0); boot.set('shaders', 1);
 });
-boot.onPlay = () => { sfx.unlock(); tip.style.opacity = 1; setTimeout(() => { if (!document.pointerLockElement) tip.style.opacity = 0; }, 8000); };
+boot.onPlay = () => { tip.style.opacity = 1; setTimeout(() => { if (!document.pointerLockElement) tip.style.opacity = 0; }, 8000); };
 boot.ready.then(() => boot.finish());
 resize();
 tick();
